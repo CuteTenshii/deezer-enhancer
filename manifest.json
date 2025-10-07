@@ -1,0 +1,20 @@
+{
+  "name": "Deezer Enhancer",
+  "version": "1.0.0",
+  "manifest_version": 3,
+  "description": "Enhance your Deezer experience with additional features and improvements.",
+  "permissions": ["scripting", "activeTab"],
+  "host_permissions": ["*://www.deezer.com/*"],
+  "background": {
+    "service_worker": "dist/background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://www.deezer.com/*"],
+      "js": ["dist/content-script.js"],
+      "world": "MAIN",
+      "all_frames": true,
+      "run_at": "document_start"
+    }
+  ]
+}
