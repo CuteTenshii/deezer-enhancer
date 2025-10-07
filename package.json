@@ -12,7 +12,7 @@
   "description": "",
   "private": true,
   "scripts": {
-    "build": "bun build src/*.ts --outdir dist --minify --sourcemap=linked --target browser --watch --splitting",
+    "build": "bun build src/*.ts --outdir dist --minify --sourcemap=linked --target browser --watch",
     "lint": "eslint src --ext .ts"
   },
   "dependencies": {

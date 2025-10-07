@@ -15,6 +15,12 @@
       "world": "MAIN",
       "all_frames": true,
       "run_at": "document_start"
+    },
+    {
+      "matches": ["*://www.deezer.com/*"],
+      "js": ["dist/isolated-content.js"],
+      "world": "ISOLATED",
+      "run_at": "document_start"
     }
   ]
 }

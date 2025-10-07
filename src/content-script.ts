@@ -1,5 +1,6 @@
 import { addWebpackPatch } from './utils/webpack';
 import './utils/fetchHook';
+import { loadPlugins } from './plugins';
 
 document.addEventListener('DOMContentLoaded', () => {
   const origSetTrackList = (window as any).dzPlayer.setTrackList;
@@ -45,3 +46,5 @@ addWebpackPatch(['class m extends', 'isOpenDropDown', 'items', 'p=m'], (exports)
 addWebpackPatch('renderDownload', (exports) => {
   console.log('w', exports);
 });
+
+loadPlugins();
