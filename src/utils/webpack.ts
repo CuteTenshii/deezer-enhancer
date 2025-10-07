@@ -1,46 +1,9 @@
+import { Patch, WebpackExports, WebpackFactory, WebpackGrabber, WebpackRequire } from '../types/webpack';
+
 // Adapted from https://github.com/Vendicated/WebpackGrabber/
 
-interface WebpackRequire {
-  (id: string | number | symbol): any;
-  c: { [id: string]: { exports: any } };
-  m: { [id: string]: Function };
-  p: string;
-  n: () => any;
-  s: string | number | symbol;
-}
-
-interface WebpackGrabber {
-  require: WebpackRequire;
-  cache: { [id: string]: { exports: any } };
-  modules: { [id: string]: Function };
-  entryPoint: string | number | symbol;
-  path: string;
-  moduleValues(): any[];
-  cacheValues(): any[];
-  find(filter: (exports: any) => boolean): any;
-  findAll(filter: (exports: any) => boolean): any[];
-  findByProps(...props: string[]): any;
-  findAllByProps(...props: string[]): any[];
-  findByDisplayName(displayName: string): any;
-  findAllByDisplayName(displayName: string): any[];
-  findByName(name: string): any;
-  findAllByName(name: string): any[];
-  findByCode(...codes: (string | RegExp)[]): any;
-  findAllByCode(...codes: (string | RegExp)[]): any[];
-  findId(...codes: (string | RegExp)[]): string | null;
-  findModuleBySourceCode(...codes: (string | RegExp)[]): any;
-  getDefaultExport(): any;
-  waitForModuleId(filter: string | RegExp, interval?: number): Promise<any>;
-  reloadModule(id: string): any;
-  filters: {
-    byProps: (...props: string[]) => (m: any) => boolean;
-    byDisplayName: (displayName: string) => (m: any) => boolean;
-    byName: (name: string) => (m: any) => boolean;
-    byCode: (...codes: (string | RegExp)[]) => (m: any) => boolean;
-  };
-}
-
 const values = (o: object) => (Array.isArray(o) ? o : Object.values(o));
+const patches: Patch[] = [];
 
 function extractPrivateCache(wreq) {
   let cache = null;
@@ -64,15 +27,12 @@ function extractPrivateCache(wreq) {
 
 Object.defineProperty(Function.prototype, 'm', {
   async set(v: any) {
-    console.log('WebpackPatcher: Detected webpack modules');
-
     const source = this.toString();
     if (
       source.includes('exports') &&
       (source.includes('false') || source.includes('!1')) &&
       !(Array.isArray(v) && v?.some((m: any) => m.toString().includes('CHROME_WEBSTORE_EXTENSION_ID')))
     ) {
-      console.log('WebpackPatcher: Patching webpack require');
       const grabber: WebpackGrabber = {
         require: this,
         get cache() {
@@ -182,15 +142,22 @@ Object.defineProperty(Function.prototype, 'm', {
           const id = this.findId(...codes);
           return id && this.require(id);
         },
-        waitForModuleId: async function (filter: string, interval = 100) {
+        waitForModuleId: async function (...codes: (string | RegExp)[]) {
           return new Promise((resolve) => {
+            let rounds = 0;
             const iv = setInterval(() => {
-              const mod = this.findId(filter);
+              rounds++;
+              if (rounds > 100) {
+                clearInterval(iv);
+                resolve(null);
+                return;
+              }
+              const mod = this.findId(...codes);
               if (mod) {
                 clearInterval(iv);
                 resolve(mod);
               }
-            }, interval);
+            }, 100);
           });
         },
         reloadModule(id: string) {
@@ -204,34 +171,23 @@ Object.defineProperty(Function.prototype, 'm', {
       delete (Function.prototype as WebpackRequire).m;
       (this as WebpackRequire).m = v;
 
-      const id = await grabber.waitForModuleId('isOpenDropDown');
-      if (id === null) {
-        console.warn('Could not find module to patch');
-        // return;
-      } else {
-        console.log('Patching module', id);
-        const origFactory = v[id];
+      for (const p of patches) {
+        const id = await grabber.waitForModuleId(...(Array.isArray(p.id) ? p.id : [p.id]));
+        if (id === null) {
+          console.warn('[Webpack Patcher] Could not find module to patch:', p.id);
+        } else {
+          console.log('[Webpack Patcher] Patching module', id, `(${typeof p.id === 'string' ? p.id : p.id.join(', ')})`);
+          const origFactory = v[id];
 
-        // delete (this as WebpackRequire).c[id];
-        v[id] = function (module, exports, require) {
-          console.log('[PATCH] Executing patched module', id);
-          origFactory(module, exports, require);
-          // patchFn(exports); // modify exports after execution
-          const Navbar = exports.A;
-          Navbar.prototype.render = function (...args: any[]) {
-            console.log('[PATCH] Navbar render called, props:', this.props);
-            return 'coucou';
-          };
-          const origMount = Navbar.prototype.componentDidMount;
-          Navbar.prototype.componentDidMount = function (...args: any[]) {
-            console.log('[PATCH] Navbar mounted!');
-            return origMount.apply(this, args);
-          };
-        };
+          v[id] = function (module, exports, require) {
+            origFactory(module, exports, require);
+            p.patchFn(exports); // modify exports after execution
+          } as WebpackFactory;
 
-        // Reload the module
-        const mod = grabber.reloadModule(id);
-        console.log('[PATCH] Patched module', id, '->', mod.A.prototype.render);
+          // Reload the module
+          grabber.reloadModule(id);
+          console.log('[Webpack Patcher] Patched module', id);
+        }
       }
     } else {
       Object.defineProperty(this, 'm', {
@@ -244,3 +200,9 @@ Object.defineProperty(Function.prototype, 'm', {
   },
   configurable: true,
 });
+
+// Adds a custom patch to a Webpack module
+export function addWebpackPatch(id: (string|string[]), patchFn: (exports: WebpackExports) => void) {
+  console.log('[Webpack Patcher] Adding webpack patch for', id);
+  patches.push({ id, patchFn });
+}
